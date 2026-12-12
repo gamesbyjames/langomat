@@ -117,6 +117,8 @@ function parsePhrases(text) {
 async function generateSpeech(text, lang = "de-DE", speed = 1.0) {
   if (!ELEVEN_LABS_API_KEY) return null;
   const voiceId = VOICE_IDS[lang] || VOICE_IDS["de-DE"];
+  // ElevenLabs accepts speeds from 0.7x through 1.2x.
+  const elevenLabsSpeed = Math.min(1.2, Math.max(0.7, speed));
   
   // Add validation to prevent using invalid voice IDs
   if (!voiceId || voiceId === "undefined") {
@@ -137,12 +139,13 @@ async function generateSpeech(text, lang = "de-DE", speed = 1.0) {
         voice_settings: {
             stability: 0.4,
             similarity_boost: 0.8,
-            speed: speed,
+            speed: elevenLabsSpeed,
           },
       }),
     });
     if (!res.ok) {
-      console.error("TTS Error", res.status);
+      const details = await res.text();
+      console.error("ElevenLabs TTS Error", res.status, details);
       return null;
     }
     const blob = await res.blob();
@@ -229,7 +232,9 @@ export default function App() {
   const [showWords, setShowWords] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [showHint, setShowHint] = useState(false);
-  const [speechSpeed, setSpeechSpeed] = useState(() => parseFloat(localStorage.getItem("langLearningSpeechSpeed")) || 1.0);
+  const [speechSpeed, setSpeechSpeed] = useState(() =>
+    Math.min(1.2, Math.max(0.7, parseFloat(localStorage.getItem("langLearningSpeechSpeed")) || 1.0))
+  );
 
   const [loadingMsg, setLoadingMsg] = useState("Loading...");
   const [isLoading, setIsLoading] = useState(true);
@@ -516,7 +521,7 @@ const SECTION_ICONS = {
           </div>
           <div className="speed-control">
             <span>{"\uD83D\uDC22"}</span>
-            <input type="range" className="speed-slider" min="0.5" max="1.5" step="0.1" value={speechSpeed}
+            <input type="range" className="speed-slider" min="0.7" max="1.2" step="0.1" value={speechSpeed}
               onChange={(e) => setSpeechSpeed(parseFloat(e.target.value))} />
             <span>{"\uD83D\uDC07"}</span>
             <span>{speechSpeed.toFixed(1)}x</span>
