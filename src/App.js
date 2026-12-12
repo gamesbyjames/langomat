@@ -114,10 +114,8 @@ function parsePhrases(text) {
 }
 
 // ──────────── TTS helpers ──────────── //
-async function generateSpeech(text, lang = "de-DE") {
+async function generateSpeech(text, lang = "de-DE", speed = 1.0) {
   if (!ELEVEN_LABS_API_KEY) return null;
-  // pick a slower speed only for Arabic; everything else stays at 1.0
-  const speedByLang = { "ar-AR": 0.8 };          // 0.8 ≈ 20 % slower
   const voiceId = VOICE_IDS[lang] || VOICE_IDS["de-DE"];
   
   // Add validation to prevent using invalid voice IDs
@@ -139,7 +137,7 @@ async function generateSpeech(text, lang = "de-DE") {
         voice_settings: {
             stability: 0.4,
             similarity_boost: 0.8,
-            speed: speedByLang[lang] ?? 1,   // NEW
+            speed: speed,
           },
       }),
     });
@@ -167,16 +165,17 @@ function fallbackSpeak(text, lang = "de-DE", rate = 0.85) {
   });
 }
 
-async function speak(text, lang = "de-DE", cachedUrl = null) {
+async function speak(text, lang = "de-DE", cachedUrl = null, speed = 1.0) {
   try {
     let url = cachedUrl;
-    if (!url && ELEVEN_LABS_API_KEY) url = await generateSpeech(text, lang);
+    if (!url && ELEVEN_LABS_API_KEY) url = await generateSpeech(text, lang, speed);
     if (url) {
       const audio = new Audio(url);
+      audio.playbackRate = speed;
       await audio.play();
       return url;
     }
-    await fallbackSpeak(text, lang);
+    await fallbackSpeak(text, lang, speed * 0.85);
     return null;
   } catch (err) {
     console.error("speak", err);
@@ -187,9 +186,9 @@ async function speak(text, lang = "de-DE", cachedUrl = null) {
 // ──────────── UI components ──────────── //
 const LoadingOverlay = ({ isLoading, message }) =>
   !isLoading ? null : (
-    <div className="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-black/60 text-white z-50">
-      <div className="h-10 w-10 animate-spin rounded-full border-4 border-t-transparent"></div>
-      <p className="text-lg font-semibold">{message}</p>
+    <div className="loading-overlay">
+      <div className="loading-spinner"></div>
+      <p style={{ fontSize: '1.1rem', fontWeight: 600 }}>{message}</p>
     </div>
   );
 
@@ -230,6 +229,7 @@ export default function App() {
   const [showWords, setShowWords] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [showHint, setShowHint] = useState(false);
+  const [speechSpeed, setSpeechSpeed] = useState(() => parseFloat(localStorage.getItem("langLearningSpeechSpeed")) || 1.0);
 
   const [loadingMsg, setLoadingMsg] = useState("Loading...");
   const [isLoading, setIsLoading] = useState(true);
@@ -258,6 +258,7 @@ export default function App() {
   useEffect(() => localStorage.setItem("langLearningGameMode", mode), [mode]);
   useEffect(() => localStorage.setItem("langLearningGameLang", language), [language]);
   useEffect(() => localStorage.setItem("langLearningGameRandom", JSON.stringify(isRandomOrder)), [isRandomOrder]);
+  useEffect(() => localStorage.setItem("langLearningSpeechSpeed", String(speechSpeed)), [speechSpeed]);
 
   /* ---------- auto speak in learn mode ---------- */
   useEffect(() => {
@@ -355,12 +356,12 @@ export default function App() {
     if (isSpeaking) return null;
     setIsSpeaking(true);
     try {
-      const url = await speak(text, lang, cachedUrl);
+      const url = await speak(text, lang, cachedUrl, speechSpeed);
       return url;
     } finally {
       setIsSpeaking(false);
     }
-  }, [isSpeaking]);
+  }, [isSpeaking, speechSpeed]);
 
   const handleWordClick = useCallback(async (word) => {
     if (!showWords || isSpeaking || isLoading || !current?.words) return;
@@ -429,162 +430,162 @@ export default function App() {
   }, []);
 
   /* ---------- mode toggle ---------- */
-  const toggleMode = useCallback((e) => {
-  setShowHint(false);      // reset
-  setMode(e.target.value);
+  const toggleMode = useCallback((newMode) => {
+  setShowHint(false);
+  setMode(newMode);
 }, []);
+
+// Section icon map
+const SECTION_ICONS = {
+  Basics: "\uD83D\uDCDD", Greetings: "\uD83D\uDC4B", Food: "\uD83C\uDF7D\uFE0F", Travel: "\u2708\uFE0F",
+  Shopping: "\uD83D\uDECD\uFE0F", Numbers: "\uD83D\uDD22", Family: "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67", Weather: "\uD83C\uDF24\uFE0F",
+  Time: "\u23F0", Directions: "\uD83E\uDDED", Health: "\uD83C\uDFE5", Work: "\uD83D\uDCBC",
+  Emotions: "\uD83D\uDE0A", Home: "\uD83C\uDFE0", Nature: "\uD83C\uDF3F", Sports: "\u26BD",
+  Culture: "\uD83C\uDFAD", Emergency: "\uD83D\uDEA8", Phrases: "\uD83D\uDCAC", Colors: "\uD83C\uDFA8",
+};
 
 
   /* ---------- render ---------- */
   const renderHome = () => (
     <div className="home-screen">
-      <h1>Language Learning Game</h1>
-
-      {/* API key button */}
-      <div className="my-4">
-        <button onClick={updateApiKey} className="px-3 py-1.5 border rounded shadow-sm hover:bg-gray-100 text-sm bg-white">
-          Set API Key
-        </button>
+      <div className="home-header">
+        <h1>{"\uD83C\uDF0D"} Langomat</h1>
+        <p>Learn languages, one phrase at a time</p>
       </div>
 
-      {/* mode selector */}
-      <div className="flex items-center gap-4 my-2">
-        <label className="font-medium">Mode:</label>
-        <label className="inline-flex items-center gap-1 cursor-pointer">
-          <input type="radio" name="mode" value="learn" checked={mode === "learn"} onChange={toggleMode} />
-          Learn
-        </label>
-        <label className="inline-flex items-center gap-1 cursor-pointer">
-          <input type="radio" name="mode" value="test" checked={mode === "test"} onChange={toggleMode} />
-          Test
-        </label>
-      </div>
-
-      {/* language selector */}
-      <div className="language-selector mt-2">
-        <label className="mr-2 font-medium" htmlFor="language">Language:</label>
-        <select id="language" value={language} onChange={handleLanguageChange} className="p-1 border rounded">
+      <div className="home-settings">
+        <select className="lang-select" value={language} onChange={handleLanguageChange}>
           {Object.entries(LANGUAGE_NAMES).map(([code, name]) => (
             <option key={code} value={code}>{name}</option>
           ))}
         </select>
+
+        <div className="pill-toggle">
+          <button className={mode === "learn" ? "active" : ""} onClick={() => toggleMode("learn")}>{"\uD83D\uDCD6"} Learn</button>
+          <button className={mode === "test" ? "active" : ""} onClick={() => toggleMode("test")}>{"\u270F\uFE0F"} Test</button>
+        </div>
+
+        <button onClick={updateApiKey} className="api-key-btn" title="Set API Key">{"\u2699\uFE0F"}</button>
       </div>
 
-      {/* section buttons */}
       {Object.keys(sections).length ? (
         <>
-          <p className="mt-4 font-medium">Select a section:</p>
-          <div className="section-buttons flex flex-wrap gap-2 justify-center">
-            {Object.keys(sections).map((sec) => (
-              <button key={sec} className="section-btn" onClick={() => selectSection(sec)}>
-                {sec}
-              </button>
+          <p className="section-label">Choose a topic</p>
+          <div className="section-grid">
+            {Object.entries(sections).map(([sec, phrases]) => (
+              <div key={sec} className="section-card" onClick={() => selectSection(sec)}>
+                <span className="section-icon">{SECTION_ICONS[sec] || "\uD83D\uDCDA"}</span>
+                <span className="section-name">{sec}</span>
+                <span className="section-count">{phrases.length} phrases</span>
+              </div>
             ))}
           </div>
         </>
       ) : !isLoading && (
-        <p className="mt-4 text-gray-500">Loading sections…</p>
+        <p style={{ color: 'var(--text-muted)', marginTop: 20 }}>Loading sections{"\u2026"}</p>
       )}
     </div>
   );
 
   const renderGame = () => {
-    const canGoNext = mode === "learn" ? true : showWords ? true : true;
     const total = activePhrases.length;
+    const progress = total > 0 ? ((idx + 1) / total) * 100 : 0;
 
     return (
-      <div className="game-screen w-full max-w-3xl">
-        {/* top bar */}
-        <div className="top-bar flex items-center gap-2 mb-2">
-          <button className="home-btn" onClick={goHome} disabled={isLoading}>Home</button>
-          <h2 className="truncate flex-1" title={currentSection || ""}>{currentSection}</h2>
-          {/* random toggle */}
-          <label className="text-sm flex items-center gap-1 mr-2">
-            Random
-            <input type="checkbox" checked={isRandomOrder} onChange={handleOrderToggle} />
-          </label>
-          {/* mode selector */}
-          <select value={mode} onChange={toggleMode} className="border rounded text-sm px-1">
-            <option value="learn">Learn</option>
-            <option value="test">Test</option>
-          </select>
+      <div className="game-screen">
+        {/* Progress bar */}
+        <div className="progress-bar-wrap">
+          <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
         </div>
 
-        {/* sentence display */}
-        <div className="sentence-display flex items-center justify-center gap-2 min-h-[2em] text-lg md:text-xl">
-          {mode === "learn" ? (
-            <span>{current.words.join(" ")}</span>
-          ) : (
-            <span>{clicked.join(" ") || (showWords ? "" : <span className="text-gray-400"> </span>)}</span>
-          )}
-          {!isSpeaking && (
-            <button className="repeat-btn"
-              title="Play sentence"
-              onClick={() => handleSpeak(current.words.join(" "), language, current.audioCache.fullSentence)}>
-              🔊
-            </button>
-          )}
-          {isSpeaking && <span title="Speaking…">📢</span>}
-        </div>
-
-        {/* controls (test mode only) */}
-        {mode === "test" && (
-          <div className="controls flex justify-center gap-2 mt-3">
-            <button className="show-words-btn" onClick={reshuffleWords}>{showWords ? "Reshuffle" : "Show Words"}</button>
-            {mode === "test" && langNeedsHint && current.hint && (
-  <button
-    className="hint-btn"
-    onClick={() => setShowHint((v) => !v)}
-    disabled={isLoading || isSpeaking}
-  >
-    {showHint ? "Hide Hint" : "Show Hint"}
-  </button>
-)}
+        {/* Top bar */}
+        <div className="top-bar">
+          <button className="back-btn" onClick={goHome} disabled={isLoading} title="Home">{"\u2190"}</button>
+          <span className="section-title">{currentSection}</span>
+          <div className="pill-toggle">
+            <button className={mode === "learn" ? "active" : ""} onClick={() => toggleMode("learn")}>Learn</button>
+            <button className={mode === "test" ? "active" : ""} onClick={() => toggleMode("test")}>Test</button>
           </div>
+        </div>
+
+        {/* Controls row */}
+        <div className="controls-row">
+          <div className="pill-toggle">
+            <button className={isRandomOrder ? "active" : ""} onClick={() => { setIsRandomOrder(true); setIdx(0); }}>Random</button>
+            <button className={!isRandomOrder ? "active" : ""} onClick={() => { setIsRandomOrder(false); setIdx(0); }}>Order</button>
+          </div>
+          <div className="speed-control">
+            <span>{"\uD83D\uDC22"}</span>
+            <input type="range" className="speed-slider" min="0.5" max="1.5" step="0.1" value={speechSpeed}
+              onChange={(e) => setSpeechSpeed(parseFloat(e.target.value))} />
+            <span>{"\uD83D\uDC07"}</span>
+            <span>{speechSpeed.toFixed(1)}x</span>
+          </div>
+        </div>
+
+        {/* Sentence card */}
+        <div className="sentence-card">
+          <span className="sentence-text">
+            {mode === "learn" ? current.words.join(" ") : (clicked.join(" ") || "\u00A0")}
+          </span>
+          <button
+            className={`speak-btn ${isSpeaking ? "speaking" : ""}`}
+            title="Play sentence"
+            disabled={isSpeaking}
+            onClick={() => handleSpeak(current.words.join(" "), language, current.audioCache.fullSentence)}
+          >
+            {isSpeaking ? "\uD83D\uDCE2" : "\uD83D\uDD0A"}
+          </button>
+        </div>
+
+        {/* Translation */}
+        <div className="translation-card">{current.translation}</div>
+
+        {/* Hint */}
+        {((mode === "learn" && langNeedsHint && current.hint) ||
+          (mode === "test" && showHint && current.hint)) && (
+          <div className="hint-card">{"\uD83D\uDCA1"} {current.hint}</div>
         )}
 
-        {/* word tiles */}
-        {mode === "test" ? (
-          <div className="word-tiles-container relative h-60 md:h-72 w-full mx-auto border rounded overflow-hidden my-4 bg-gray-50">
+        {/* Action buttons */}
+        <div className="action-row">
+          {mode === "test" && (
+            <>
+              <button className="btn btn-outline" onClick={reshuffleWords}>
+                {showWords ? "Reshuffle" : "Show Words"}
+              </button>
+              {langNeedsHint && current.hint && (
+                <button className="btn btn-ghost" onClick={() => setShowHint((v) => !v)} disabled={isLoading || isSpeaking}>
+                  {showHint ? "Hide Hint" : "Hint"}
+                </button>
+              )}
+            </>
+          )}
+          <button className="btn btn-primary" onClick={nextPhrase} disabled={isLoading || isSpeaking}>
+            Next {"\u2192"}
+          </button>
+        </div>
+
+        {/* Word tiles */}
+        {mode === "test" && (
+          <div className="tiles-area">
             {shuffledWords.map((w, i) => (
               <WordTile key={`${w}-${i}-${shuffleVersion}`} word={w} hidden={!showWords || clicked.includes(w)} isCorrect={wordStatus[w]} onClick={handleWordClick} />
             ))}
-            {!showWords && <div className="absolute inset-0 flex items-center justify-center text-gray-500">Click “Show Words” to begin.</div>}
+            {!showWords && <div className="tiles-placeholder">Tap Show Words to begin</div>}
           </div>
-        ) : (
-          <div className="h-12" />
         )}
 
-        {/* translation & next */}
-        <div className="translation-footer flex flex-col items-center gap-2 mt-4">
-          <div className="flex items-center gap-2">
-            <p className="text-lg text-center">{current.translation}</p>
-            <button className="next-button" onClick={nextPhrase} disabled={!canGoNext || isLoading || isSpeaking}>Next Phrase</button>
-          </div>
-        </div>
-
-        {(mode === "learn" && langNeedsHint && current.hint) ||
- (mode === "test" && showHint && current.hint) ? (
-  <div className="hint-container w-full text-center mt-2 px-4">
-    <p className="hint-text text-base italic text-gray-600">
-      Hint: {current.hint}
-    </p>
-  </div>
-) : null}
-
-        {/* progress */}
-        {total > 0 && <p className="text-xs text-gray-400 mt-4 text-center">Phrase {idx + 1} of {total} ({isRandomOrder ? "random" : "sequential"})</p>}
+        {/* Progress text */}
+        {total > 0 && <p className="progress-text">Phrase {idx + 1} of {total}</p>}
       </div>
     );
   };
 
   return (
-    <div className="app container mx-auto p-4 flex flex-col items-center min-h-screen">
+    <div className="app">
       <LoadingOverlay isLoading={isLoading} message={loadingMsg} />
-      <div className="flex-grow w-full flex flex-col items-center">
-        {!isLoading && (currentSection === null ? renderHome() : renderGame())}
-        {isLoading && <div className="pt-10">Loading...</div>}
-      </div>
+      {!isLoading && (currentSection === null ? renderHome() : renderGame())}
     </div>
   );
 }
